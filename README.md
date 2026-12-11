@@ -7,7 +7,7 @@ Un outil pour les **sauveteurs du CAPS (UQTR)** qui ont **un seul contrat** : to
 
 1. Ouvre **Claude Code** ou **Codex**.
 2. Colle ce message :
-   > Installe ce projet pour moi en suivant son AGENTS.md : https://github.com/OWNER/REPO
+   > Installe ce projet pour moi en suivant son AGENTS.md : https://github.com/Zack82511/uqtr-sauveteur-mcp
 3. Une page web s'ouvre : entre tes identifiants Agendrix et UQTR, puis clique **Enregistrer**.
 4. Ouvre une nouvelle conversation et demande par exemple :
    « Quels quarts de la période de paie ne sont pas encore déclarés ? »
