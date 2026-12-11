@@ -39,7 +39,9 @@ mcp = MCPServer(
         "jour / heures à l'utilisateur. N'appelle uqtr_valider puis uqtr_transmettre qu'après son accord explicite "
         "pour CETTE feuille ; ne transmets jamais de quarts qui n'ont pas encore eu lieu sans le lui signaler. Laisse "
         "les commentaires vides. Si un outil demande une VALIDATION MICROSOFT, donne le nombre à l'utilisateur "
-        "dans ta réponse AVANT d'appeler uqtr_attendre_validation."),
+        "dans ta réponse AVANT d'appeler uqtr_attendre_validation. L'utilisateur n'est pas informaticien : parle "
+        "en français simple, sans jargon (pas de noms d'outils, de fichiers, de commandes ni de messages d'erreur "
+        "bruts) ; dis ce que tu fais pour lui, par ex. « j'ai préparé ta feuille, elle n'est pas encore envoyée »."),
 )
 _lock = asyncio.Lock()
 _page = None

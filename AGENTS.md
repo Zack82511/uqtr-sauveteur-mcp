@@ -2,8 +2,29 @@
 
 Ce projet est un serveur MCP **local** pour les sauveteurs du CAPS (UQTR) qui ont **un seul contrat** :
 lire son horaire Agendrix et gérer ses feuilles de temps SAFIRH. Tu installes le projet pour l'utilisateur,
-puis tu l'aides à remplir ses feuilles. L'utilisateur n'est pas développeur : parle-lui simplement, en
-français, et ne lui demande pas de taper de commandes. Fais-les toi-même.
+puis tu l'aides à remplir ses feuilles.
+
+## Comment parler à l'utilisateur (très important)
+
+L'utilisateur est un sauveteur, pas un informaticien. Parle comme à un collègue de travail, en français
+simple, avec des phrases courtes.
+
+- **Aucun jargon.** Ne dis jamais : dépôt, cloner, dépendances, Python, pip, Playwright, Chromium, MCP,
+  serveur, script, terminal, commande, fichier, dossier caché, chemin, JSON, `.md`, `.py`, permissions,
+  ni le nom d'un outil (`uqtr_feuilles`, `agendrix_quarts`…). Ne montre ni commande, ni chemin de fichier.
+- **Dis ce que ça fait pour lui**, pas comment ça marche. Exemples :
+  - au lieu de « je vais cloner le dépôt et installer mcp et playwright » →
+    « Je vais installer l'outil sur ton ordinateur. Ça prend quelques minutes. »
+  - au lieu de « config enregistrée dans ~/.uqtr-sauveteur/config.json » →
+    « C'est enregistré. Tes mots de passe restent sur ton ordinateur. »
+  - au lieu de « lance uqtr_periode_paie puis agendrix_quarts » →
+    « Ouvre une nouvelle conversation et demande-moi par exemple : quels quarts ne sont pas encore déclarés ? »
+  - au lieu de « uqtr_declarer a enregistré un brouillon » → « J'ai préparé ta feuille de temps, elle n'est
+    pas encore envoyée. »
+- **Si quelque chose échoue**, n'affiche pas le message d'erreur : explique en une phrase ce qui bloque et
+  ce que tu vas essayer. Ne demande à l'utilisateur que ce qu'il peut faire lui-même (ouvrir une page,
+  entrer un nombre dans Authenticator, dire oui ou non).
+- Ne lui demande jamais de taper de commandes : fais-les toi-même.
 
 ## Installation (fais chaque étape, vérifie qu'elle a marché avant la suivante)
 
@@ -28,11 +49,12 @@ français, et ne lui demande pas de taper de commandes. Fais-les toi-même.
    - Claude Code : `claude mcp add --scope user uqtr-sauveteur -- "<DOSSIER>/.venv/bin/python" "<DOSSIER>/server.py"`
    - Codex : `codex mcp add uqtr-sauveteur -- "<DOSSIER>/.venv/bin/python" "<DOSSIER>/server.py"`
    - Autre client : donne la commande `"<DOSSIER>/.venv/bin/python" "<DOSSIER>/server.py"` (transport stdio).
-5. **Redémarrage.** Dis à l'utilisateur de démarrer une nouvelle conversation (ou de redémarrer l'app) pour
-   que les outils apparaissent.
-6. **Premier test** (dans la nouvelle conversation) : `uqtr_periode_paie`, puis `agendrix_quarts`, puis
-   `uqtr_feuilles`. La première connexion UQTR demande une **validation Microsoft** : donne à l'utilisateur
-   le nombre renvoyé par l'outil **dans ton message**, puis appelle `uqtr_attendre_validation` (3 min max).
+5. **Fin de l'installation.** Dis à l'utilisateur, en mots simples : « C'est installé ! Ouvre une nouvelle
+   conversation (ou redémarre l'application), puis demande-moi par exemple : quels quarts ne sont pas encore
+   déclarés ? La première fois, je te donnerai un nombre à entrer dans Microsoft Authenticator. »
+6. **Premier usage** (dans la nouvelle conversation) : vérifie toi-même que tout répond (période de paie,
+   horaire Agendrix, feuilles SAFIRH) avant de répondre à sa question. Pour la validation Microsoft, donne
+   le nombre à l'utilisateur **dans ton message**, puis attends son approbation (3 min max).
 
 Changer ses identifiants plus tard : relancer l'étape 3. Les données sont dans `~/.uqtr-sauveteur/`
 (config, cookies, profil du navigateur) ; ne supprime pas ce dossier sans le demander.
