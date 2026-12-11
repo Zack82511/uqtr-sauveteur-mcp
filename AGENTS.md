@@ -39,6 +39,11 @@ simple, avec des phrases courtes.
    .venv/bin/python -m pip install -r requirements.txt
    .venv/bin/python -m playwright install chromium
    ```
+   **C'est normal que la dernière commande soit lente.** Les paquets Python s'installent en quelques
+   secondes, mais Chromium est un navigateur complet (environ 100 à 150 Mo) : son téléchargement peut
+   prendre plusieurs minutes, sans rien afficher pendant un moment. Ce n'est pas un blocage : donne-lui un
+   long délai (10 minutes) ou lance-la en arrière-plan, et ne l'annule pas. Préviens l'utilisateur en mots
+   simples : « J'installe le navigateur que l'outil utilise, ça peut prendre quelques minutes. »
 3. **Configuration : page web.** Lance `.venv/bin/python configurer.py` **en arrière-plan**. La commande
    ouvre une page dans le navigateur et affiche son adresse. Dis à l'utilisateur :
    « Une page vient de s'ouvrir dans ton navigateur : entre tes identifiants Agendrix et UQTR, puis clique
