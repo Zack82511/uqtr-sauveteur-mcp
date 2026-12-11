@@ -73,9 +73,12 @@ Changer ses identifiants plus tard : relancer l'étape 3. Les données sont dans
 
 ## Règles d'utilisation (à suivre à chaque fois)
 
-- **Sois minutieux.** Avant de déclarer des heures, lis **les deux** sources pour la période :
-  `agendrix_semaine` (quarts prévus) et `uqtr_heures_declarees` (heures déjà dans SAFIRH). Un quart marqué
-  « Sur appel » dans Agendrix est **déjà payé** : ne le redéclare pas. Ne déclare jamais deux fois le même jour.
+- **Sois minutieux.** Pour savoir quoi déclarer, utilise `uqtr_quarts_non_declares` : il compare Agendrix et
+  SAFIRH pour toi et donne, jour par jour, les quarts pas encore déclarés (absents des feuilles « Transmis au
+  superviseur » ou « Officiel »), déjà arrondis au quart d'heure. Les quarts « Sur appel » (déjà payés) sont
+  exclus. Montre cette liste à l'utilisateur en tableau et **laisse-le choisir** les jours à déclarer. Signale
+  les remarques (quart pas encore fait, quart d'aujourd'hui) et les heures déjà en brouillon dans une feuille.
+  Ne déclare jamais deux fois le même jour.
 - **Heures en quarts d'heure** : 2 h 15 = 2.25 ; 3 h 30 = 3.5 ; 45 min = 0.75. Calcule à partir des heures
   de début et de fin du quart, et additionne les quarts d'une même journée.
 - `uqtr_declarer` : **une semaine (dimanche → samedi) par appel**. Il refuse les dates après la période de

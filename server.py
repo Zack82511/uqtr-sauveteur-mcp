@@ -35,9 +35,9 @@ mcp = MCPServer(
     "uqtr-sauveteur",
     instructions=(
         "Outils pour un sauveteur du CAPS (UQTR) : lire son horaire Agendrix et gérer ses feuilles de temps SAFIRH. "
-        "Sois minutieux : avant de déclarer, lis Agendrix (agendrix_semaine) ET SAFIRH (uqtr_heures_declarees) pour "
-        "ne rien oublier ni déclarer deux fois ; un quart « Sur appel » est déjà payé. Montre toujours un tableau "
-        "jour / heures à l'utilisateur. N'appelle uqtr_valider puis uqtr_transmettre qu'après son accord explicite "
+        "Sois minutieux : pour savoir quoi déclarer, utilise uqtr_quarts_non_declares (il compare Agendrix et SAFIRH, "
+        "exclut les quarts « Sur appel » déjà payés et arrondit au quart d'heure) ; montre la liste en tableau "
+        "jour / heures et laisse l'utilisateur CHOISIR les jours à déclarer. N'appelle uqtr_valider puis uqtr_transmettre qu'après son accord explicite "
         "pour CETTE feuille ; ne transmets jamais de quarts qui n'ont pas encore eu lieu sans le lui signaler. Laisse "
         "les commentaires vides. Si un outil demande une VALIDATION MICROSOFT, donne le nombre à l'utilisateur "
         "dans ta réponse AVANT d'appeler uqtr_attendre_validation. L'utilisateur n'est pas informaticien : parle "
@@ -99,6 +99,64 @@ async def agendrix_page():
     return a
 
 
+async def agendrix_texte_semaine(a, cible: datetime.date, affichee: datetime.date) -> str:
+    """Texte de l'horaire Agendrix de la semaine de `cible`, en partant de la semaine `affichee` à l'écran."""
+    dim = lambda d: d - datetime.timedelta(days=(d.weekday() + 1) % 7)
+    ecart = (dim(cible) - dim(affichee)).days // 7
+    bouton = a.get_by_test_id("previous-week-button" if ecart < 0 else "next-week-button")
+    async def jour_dimanche():
+        m = re.search(r"Dim\.\s*(\d+)", await a.locator("main").inner_text())
+        return m and int(m[1])
+    for _ in range(abs(ecart)):  # un clic à la fois : attendre que le dimanche affiché change
+        avant = await jour_dimanche()
+        await bouton.click()
+        for _ in range(40):
+            await a.wait_for_timeout(250)
+            if await jour_dimanche() not in (None, avant):
+                break
+    await a.wait_for_timeout(800)
+    if await jour_dimanche() != dim(cible).day:
+        raise RuntimeError(f"Agendrix n'affiche pas la semaine du {dim(cible)} ; réessaie.")
+    texte = clean(await a.locator("main").inner_text())
+    return texte.split("Planificateur de vacances", 1)[-1].strip()
+
+
+JOURS_AGENDRIX = ["Dim.", "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam."]
+
+
+def quarts_agendrix(texte: str, dim: datetime.date) -> list[dict]:
+    """Quarts du texte d'une semaine Agendrix (dimanche `dim`) : date, début, fin, heures, sur_appel."""
+    lignes = [l.strip() for l in texte.split("\n") if l.strip()]
+    out, jour, i = [], None, 0
+    while i < len(lignes):
+        l = lignes[i]
+        if l in JOURS_AGENDRIX:
+            jour = dim + datetime.timedelta(days=JOURS_AGENDRIX.index(l))
+            i += 3  # nom du jour, numéro, total du jour
+            continue
+        m = re.fullmatch(r"(\d\d):(\d\d)-", l)
+        f = i + 1 < len(lignes) and re.fullmatch(r"(\d\d):(\d\d)", lignes[i + 1])
+        if m and f and jour:
+            minutes = int(f[1]) * 60 + int(f[2]) - int(m[1]) * 60 - int(m[2])
+            minutes += 24 * 60 if minutes < 0 else 0  # quart qui finit après minuit
+            j, appel = i + 2, False
+            while j < len(lignes) and lignes[j] not in JOURS_AGENDRIX and not re.fullmatch(r"\d\d:\d\d-", lignes[j]):
+                appel |= lignes[j] == "Sur appel"
+                j += 1
+            out.append({"date": jour.isoformat(), "debut": l[:-1], "fin": lignes[i + 1],
+                        "heures": round(minutes / 60 * 4) / 4, "sur_appel": appel})  # au quart d'heure
+            i = j
+            continue
+        i += 1
+    return out
+
+
+assert quarts_agendrix("Dim.\n1\n0h\nMer.\n4\n0h\n19:30-\n21:00\nCAPS\nSauveteur\nSur appel\nVen.\n6\n0h\n18:05-\n21:20\nCAPS\nSauveteur",
+                       datetime.date(2026, 11, 1)) == [
+    {"date": "2026-11-04", "debut": "19:30", "fin": "21:00", "heures": 1.5, "sur_appel": True},
+    {"date": "2026-11-06", "debut": "18:05", "fin": "21:20", "heures": 3.25, "sur_appel": False}]
+
+
 @mcp.tool()
 async def agendrix_semaine(date: str) -> str:
     """Horaire Agendrix (lecture seule) de la semaine (dimanche à samedi) qui contient `date` (AAAA-MM-JJ),
@@ -107,25 +165,7 @@ async def agendrix_semaine(date: str) -> str:
     est un quart DÉJÀ PAYÉ (le CAPS le marque ainsi après la paie) : ne pas le redéclarer."""
     async def go():
         cible = datetime.date.fromisoformat(date)
-        dim = lambda d: d - datetime.timedelta(days=(d.weekday() + 1) % 7)
-        ecart = (dim(cible) - dim(datetime.date.today())).days // 7
-        a = await agendrix_page()
-        bouton = a.get_by_test_id("previous-week-button" if ecart < 0 else "next-week-button")
-        async def jour_dimanche():
-            m = re.search(r"Dim\.\s*(\d+)", await a.locator("main").inner_text())
-            return m and int(m[1])
-        for _ in range(abs(ecart)):  # un clic à la fois : attendre que le dimanche affiché change
-            avant = await jour_dimanche()
-            await bouton.click()
-            for _ in range(40):
-                await a.wait_for_timeout(250)
-                if await jour_dimanche() not in (None, avant):
-                    break
-        await a.wait_for_timeout(800)
-        if await jour_dimanche() != dim(cible).day:
-            raise RuntimeError(f"Agendrix n'affiche pas la semaine du {dim(cible)} ; réessaie.")
-        texte = clean(await a.locator("main").inner_text())
-        return texte.split("Planificateur de vacances", 1)[-1].strip()
+        return await agendrix_texte_semaine(await agendrix_page(), cible, datetime.date.today())
     return await run_uqtr(go())
 
 
@@ -360,10 +400,45 @@ def dimanche(d: datetime.date) -> datetime.date:
     return d - datetime.timedelta(days=(d.weekday() + 1) % 7)
 
 
+async def heures_declarees(d0: datetime.date, d1: datetime.date) -> list[dict]:
+    """Heures SAFIRH jour par jour entre d0 et d1 : date, heures, feuille, état de la feuille."""
+    debut, fin = d0.isoformat(), d1.isoformat()
+    u = await safirh()
+    feuilles = await u.evaluate("""() => [...document.querySelectorAll('tr')]
+        .filter(r => r.querySelector('a[href*="OUVRIR_ATF"]') && !r.querySelector('table'))
+        .map(r => [...r.children].map(td => td.innerText.trim()))""")
+    res = []
+    for c in feuilles:
+        m = re.search(r"Du (\d{4}-\d\d-\d\d) au (\d{4}-\d\d-\d\d)", c[0])
+        if not m or m[2] < debut or m[1] > fin:
+            continue
+        u = await safirh()
+        await ouvrir_feuille(u, c[1])
+        semaines = re.findall(r"Semaine du (\d{4}-\d\d-\d\d)", await u.inner_text("body"))
+        p0 = datetime.date.fromisoformat(m[1])
+        for sem in dict.fromkeys(semaines):  # une semaine = un onglet ; seul l'onglet actif montre sa grille
+            await onglet_semaine(u, sem)
+            # date de chaque case = en-tête de sa colonne (« Vendredi 12-04 »)
+            jours = await u.evaluate("""() => [...document.querySelectorAll('td[headers^=DTJQTE]')].map(td => {
+                    const col = td.getAttribute('headers');
+                    const th = td.closest('table').querySelector(`th[id="${col}"]`);
+                    const md = th && /(\\d\\d)-(\\d\\d)/.exec(th.innerText);
+                    const v = (td.querySelector('input') ? td.querySelector('input').value : td.innerText).trim();
+                    return md && v && /^DTJQTE[1-7]$/.test(col) ? [+md[1], +md[2], v] : null;
+                }).filter(Boolean)""")
+            for mois, jr, v in jours:
+                jour = datetime.date(p0.year + (mois < p0.month), mois, jr)  # période à cheval sur janvier
+                deja = any(r["date"] == jour.isoformat() and r["feuille"] == c[1] for r in res)
+                if d0 <= jour <= d1 and not deja:
+                    res.append({"date": jour.isoformat(), "heures": float(v.replace(",", ".")),
+                                "feuille": c[1], "etat": c[3]})
+    return sorted(res, key=lambda r: r["date"])
+
+
 @mcp.tool()
 async def uqtr_heures_declarees(debut: str, fin: str) -> list[dict] | str:
     """Heures déjà déclarées dans SAFIRH, jour par jour, entre `debut` et `fin` (AAAA-MM-JJ, 10 semaines max),
-    avec la feuille et son état. Pour savoir quels quarts sont payés : compare avec agendrix_semaine.
+    avec la feuille et son état. Pour savoir quels quarts restent à déclarer, utilise plutôt uqtr_quarts_non_declares.
     États : « Officiel » = approuvé et envoyé à la paie (payé) ; « Transmis au superviseur » = en attente
     d'approbation ; « Initial » ou « Formulaire de temps validé » = pas encore transmis. Dans Agendrix, les
     quarts payés sont marqués « Sur appel ». Un quart Agendrix sans
@@ -375,36 +450,7 @@ async def uqtr_heures_declarees(debut: str, fin: str) -> list[dict] | str:
             return "Dates invalides : format AAAA-MM-JJ."
         if not 0 <= (d1 - d0).days <= 70:
             return "Intervalle invalide : fin après début, 10 semaines au maximum."
-        u = await safirh()
-        feuilles = await u.evaluate("""() => [...document.querySelectorAll('tr')]
-            .filter(r => r.querySelector('a[href*="OUVRIR_ATF"]') && !r.querySelector('table'))
-            .map(r => [...r.children].map(td => td.innerText.trim()))""")
-        res = []
-        for c in feuilles:
-            m = re.search(r"Du (\d{4}-\d\d-\d\d) au (\d{4}-\d\d-\d\d)", c[0])
-            if not m or m[2] < debut or m[1] > fin:
-                continue
-            u = await safirh()
-            await ouvrir_feuille(u, c[1])
-            semaines = re.findall(r"Semaine du (\d{4}-\d\d-\d\d)", await u.inner_text("body"))
-            p0 = datetime.date.fromisoformat(m[1])
-            for sem in dict.fromkeys(semaines):  # une semaine = un onglet ; seul l'onglet actif montre sa grille
-                await onglet_semaine(u, sem)
-                # date de chaque case = en-tête de sa colonne (« Vendredi 12-04 »)
-                jours = await u.evaluate("""() => [...document.querySelectorAll('td[headers^=DTJQTE]')].map(td => {
-                        const col = td.getAttribute('headers');
-                        const th = td.closest('table').querySelector(`th[id="${col}"]`);
-                        const md = th && /(\\d\\d)-(\\d\\d)/.exec(th.innerText);
-                        const v = (td.querySelector('input') ? td.querySelector('input').value : td.innerText).trim();
-                        return md && v && /^DTJQTE[1-7]$/.test(col) ? [+md[1], +md[2], v] : null;
-                    }).filter(Boolean)""")
-                for mois, jr, v in jours:
-                    jour = datetime.date(p0.year + (mois < p0.month), mois, jr)  # période à cheval sur janvier
-                    deja = any(r["date"] == jour.isoformat() and r["feuille"] == c[1] for r in res)
-                    if d0 <= jour <= d1 and not deja:
-                        res.append({"date": jour.isoformat(), "heures": float(v.replace(",", ".")),
-                                    "feuille": c[1], "etat": c[3]})
-        return sorted(res, key=lambda r: r["date"]) or "Aucune heure déclarée dans cet intervalle."
+        return await heures_declarees(d0, d1) or "Aucune heure déclarée dans cet intervalle."
     return await run_uqtr(go())
 
 
@@ -430,6 +476,61 @@ def uqtr_periode_paie() -> dict:
     p_debut, p_fin = periode_paie(debut - datetime.timedelta(days=1))
     return {"aujourdhui": auj.isoformat(), "actuelle": {"debut": debut.isoformat(), "fin": fin.isoformat()},
             "precedente": {"debut": p_debut.isoformat(), "fin": p_fin.isoformat()}}
+
+
+DECLARE = ("Transmis au superviseur", "Officiel")  # états où les heures sont déclarées pour de bon
+
+
+@mcp.tool()
+async def uqtr_quarts_non_declares(debut: str | None = None, fin: str | None = None) -> dict | str:
+    """Quarts Agendrix PAS ENCORE DÉCLARÉS dans SAFIRH, jour par jour, entre `debut` et `fin` (AAAA-MM-JJ,
+    10 semaines max ; par défaut : de la période de paie précédente à la fin de la période actuelle).
+    Un jour est déclaré quand ses heures sont dans une feuille « Transmis au superviseur » ou « Officiel ».
+    Les heures sont déjà au quart d'heure. Les quarts « Sur appel » (déjà payés) sont exclus et listés à part.
+    `brouillon` = heures déjà dans une feuille pas encore transmise (« Initial », « Formulaire de temps validé »).
+    Montre la liste à l'utilisateur et laisse-le CHOISIR quels jours déclarer ; ensuite uqtr_declarer."""
+    async def go():
+        auj = datetime.date.today()
+        p_debut, p_fin = periode_paie(auj)
+        try:
+            d0 = datetime.date.fromisoformat(debut) if debut else periode_paie(p_debut - datetime.timedelta(days=1))[0]
+            d1 = datetime.date.fromisoformat(fin) if fin else p_fin
+        except ValueError:
+            return "Dates invalides : format AAAA-MM-JJ."
+        if not 0 <= (d1 - d0).days <= 70:
+            return "Intervalle invalide : fin après début, 10 semaines au maximum."
+        a = await agendrix_page()
+        affichee, quarts = auj, []
+        d = dimanche(d0)
+        while d <= d1:
+            quarts += quarts_agendrix(await agendrix_texte_semaine(a, d, affichee), d)
+            affichee, d = d, d + datetime.timedelta(days=7)
+        declare = await heures_declarees(d0, d1)
+        res, sur_appel = [], []
+        for jour in sorted({q["date"] for q in quarts if d0.isoformat() <= q["date"] <= d1.isoformat()}):
+            qs = [q for q in quarts if q["date"] == jour]
+            if all(q["sur_appel"] for q in qs):
+                sur_appel.append(jour)
+                continue
+            a_payer = sum(q["heures"] for q in qs if not q["sur_appel"])
+            ok = sum(r["heures"] for r in declare if r["date"] == jour and r["etat"] in DECLARE)
+            if ok >= a_payer:
+                continue
+            date = datetime.date.fromisoformat(jour)
+            res.append({
+                "date": jour, "jour": JOURS_AGENDRIX[(date.weekday() + 1) % 7],
+                "quarts": [f"{q['debut']}-{q['fin']}" + (" (sur appel)" if q["sur_appel"] else "") for q in qs],
+                "heures_agendrix": a_payer, "deja_declare": ok, "a_declarer": a_payer - ok,
+                "brouillon": [{"feuille": r["feuille"], "heures": r["heures"], "etat": r["etat"]}
+                              for r in declare if r["date"] == jour and r["etat"] not in DECLARE],
+                "remarque": "après la période de paie actuelle : pas encore déclarable" if date > p_fin else
+                            "quart pas encore fait" if date > auj else
+                            "aujourd'hui : vérifie que le quart est terminé" if date == auj else None})
+        return {"du": d0.isoformat(), "au": d1.isoformat(),
+                "periode_paie_actuelle": {"debut": p_debut.isoformat(), "fin": p_fin.isoformat()},
+                "a_declarer": res, "total_heures": sum(r["a_declarer"] for r in res),
+                "sur_appel_deja_payes": sur_appel}
+    return await run_uqtr(go())
 
 
 @mcp.tool()
