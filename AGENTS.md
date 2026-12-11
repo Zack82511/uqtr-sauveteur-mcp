@@ -28,7 +28,14 @@ simple, avec des phrases courtes.
 
 ## Installation (fais chaque étape, vérifie qu'elle a marché avant la suivante)
 
-`<DOSSIER>` = chemin absolu de ce projet. Sous Windows, remplace `.venv/bin/python` par `.venv\Scripts\python.exe`.
+`<DOSSIER>` = chemin absolu de ce projet.
+
+**Sous Windows** (PowerShell) :
+- remplace `python3` par `py -3` : sous Windows, `python3` ouvre souvent le Microsoft Store au lieu de Python ;
+- remplace `.venv/bin/python` par `.venv\Scripts\python.exe`, aussi dans les commandes `mcp add` ;
+- si `git` n'est pas installé, télécharge et décompresse le projet sans lui :
+  `Invoke-WebRequest https://github.com/Zack82511/uqtr-sauveteur-mcp/archive/refs/heads/main.zip -OutFile p.zip; Expand-Archive p.zip $HOME; Rename-Item $HOME\uqtr-sauveteur-mcp-main uqtr-sauveteur-mcp` ;
+  la mise à jour se fait alors de la même façon, en gardant le dossier `.venv`.
 
 1. **Python 3.10 ou plus.** `python3 --version` (Windows : `py -3 --version`). S'il manque ou est trop
    vieux, dis à l'utilisateur de l'installer depuis https://www.python.org/downloads/ (Windows : cocher
