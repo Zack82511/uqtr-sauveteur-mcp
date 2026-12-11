@@ -478,6 +478,20 @@ def uqtr_periode_paie() -> dict:
             "precedente": {"debut": p_debut.isoformat(), "fin": p_fin.isoformat()}}
 
 
+def remarque_aujourdhui(qs: list[dict], maintenant: str | None = None) -> str | None:
+    """Quart(s) d'aujourd'hui : pas commencé, en cours ou terminé, selon l'heure (HH:MM)."""
+    h = maintenant or datetime.datetime.now().strftime("%H:%M")
+    fin = max(q["fin"] for q in qs) if all(q["fin"] > q["debut"] for q in qs) else "24:00"  # fin après minuit
+    if h < min(q["debut"] for q in qs):
+        return "quart pas encore fait (aujourd'hui)"
+    return "quart en cours" if h < fin else None
+
+
+assert remarque_aujourdhui([{"debut": "18:05", "fin": "21:05"}], "12:00") == "quart pas encore fait (aujourd'hui)"
+assert remarque_aujourdhui([{"debut": "18:05", "fin": "21:05"}], "19:00") == "quart en cours"
+assert remarque_aujourdhui([{"debut": "18:05", "fin": "21:05"}], "21:30") is None
+assert remarque_aujourdhui([{"debut": "22:00", "fin": "02:00"}], "23:30") == "quart en cours"
+
 DECLARE = ("Transmis au superviseur", "Officiel")  # états où les heures sont déclarées pour de bon
 
 
@@ -525,7 +539,7 @@ async def uqtr_quarts_non_declares(debut: str | None = None, fin: str | None = N
                               for r in declare if r["date"] == jour and r["etat"] not in DECLARE],
                 "remarque": "après la période de paie actuelle : pas encore déclarable" if date > p_fin else
                             "quart pas encore fait" if date > auj else
-                            "aujourd'hui : vérifie que le quart est terminé" if date == auj else None})
+                            remarque_aujourdhui(qs) if date == auj else None})
         return {"du": d0.isoformat(), "au": d1.isoformat(),
                 "periode_paie_actuelle": {"debut": p_debut.isoformat(), "fin": p_fin.isoformat()},
                 "a_declarer": res, "total_heures": sum(r["a_declarer"] for r in res),
