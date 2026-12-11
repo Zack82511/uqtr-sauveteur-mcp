@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 import re
+from urllib.parse import urlparse
 
 from mcp.server import MCPServer
 from playwright.async_api import async_playwright
@@ -188,20 +189,10 @@ async def uqtr_page():
 
 async def microsoft_login(u):
     """Connexion Microsoft (Entra) de l'UQTR. Lève NeedApproval avec le nombre à taper dans Authenticator."""
-    if await u.locator("input[name=loginfmt]:visible").count():
-        await u.fill("input[name=loginfmt]", UQTR_EMAIL)
-        await u.click("#idSIButton9")
-    pwd = u.locator("input[name=passwd]:visible")
-    try:
-        await pwd.wait_for(timeout=8000)
-        await u.fill("input[name=passwd]", UQTR_PASS)
-        await u.click("#idSIButton9")
-    except Exception:
-        pass
-    # Ensuite : nombre Authenticator, « Rester connecté ? », ou retour direct à SAFIRH
     number = u.locator("#idRichContext_DisplaySign")
-    for _ in range(30):
-        if "safirh.uqtr.ca" in u.url or "uqtr.uquebec.ca" in u.url:
+    for _ in range(45):
+        # l'hôte seulement : l'adresse Microsoft contient « uqtr.uquebec.ca » dans son paramètre de retour
+        if "microsoftonline" not in (urlparse(u.url).hostname or ""):
             return
         if await number.count() and (await number.inner_text()).strip():
             raise NeedApproval((await number.inner_text()).strip())
@@ -210,7 +201,19 @@ async def microsoft_login(u):
             return
         if await u.locator("#passwordError, #usernameError").count():
             raise RuntimeError("Microsoft refuse la connexion : refais la configuration (python configurer.py).")
-        await u.wait_for_timeout(1000)
+        tuile = u.locator("[role=button], [role=listitem], .table").filter(has_text=UQTR_EMAIL).first
+        if await u.locator("input[name=loginfmt]:visible").count():
+            await u.fill("input[name=loginfmt]", UQTR_EMAIL)
+            await u.click("#idSIButton9")
+        elif await u.locator("input[name=passwd]:visible").count():
+            await u.fill("input[name=passwd]", UQTR_PASS)
+            await u.click("#idSIButton9")
+        elif await tuile.count() and await tuile.is_visible():  # « Choisir un compte »
+            await tuile.click()
+        else:
+            await u.wait_for_timeout(1000)
+            continue
+        await u.wait_for_timeout(2000)
     raise RuntimeError("Connexion Microsoft bloquée sur : " + clean(await u.inner_text("body"))[:800])
 
 
@@ -223,7 +226,7 @@ async def finish_kmsi(u):
     await u.wait_for_url(lambda x: "microsoftonline" not in x, timeout=30000)
 
 
-async def safirh():
+async def safirh(reessai=True):
     """SAFIRH connecté, sur « Mes feuilles de temps »."""
     u = await uqtr_page()
     if "safirh.uqtr.ca/ords" not in u.url or not await u.get_by_text("Déconnexion").count():
@@ -252,8 +255,14 @@ async def safirh():
         os.chmod(UQTR_COOKIES, 0o600)
     mes = u.locator("a").filter(has_text=re.compile(r"^\s*Mes feuilles de temps\s*$")).first
     if not await mes.count():  # pas de menu sur les autres pages : repasser par l'accueil
-        await u.locator("a").filter(has_text=re.compile(r"^\s*Accueil\s*$")).first.click()
-        await u.wait_for_load_state()
+        try:
+            await u.locator("a").filter(has_text=re.compile(r"^\s*Accueil\s*$")).first.click(timeout=10000)
+            await u.wait_for_load_state()
+        except Exception:
+            pass
+        if not await mes.count() and reessai:  # session SAFIRH expirée (page restée ouverte) : on repart de l'entrée
+            await u.goto("about:blank")
+            return await safirh(reessai=False)
     await mes.click()
     await u.wait_for_load_state()
     return u
