@@ -125,8 +125,7 @@ async def agendrix_semaine(date: str) -> str:
             raise RuntimeError(f"Agendrix n'affiche pas la semaine du {dim(cible)} ; réessaie.")
         texte = clean(await a.locator("main").inner_text())
         return texte.split("Planificateur de vacances", 1)[-1].strip()
-    async with _lock:
-        return await go()
+    return await run_uqtr(go())
 
 
 @mcp.tool()
@@ -161,8 +160,7 @@ async def agendrix_quarts() -> list[dict] | str:
                 arg=["[role=dialog] [data-testid=shift-card]", first], timeout=10000)
         await a.keyboard.press("Escape")
         return shifts
-    async with _lock:
-        return await go()
+    return await run_uqtr(go())
 
 
 # ---------- UQTR / SAFIRH (feuilles de temps) ----------
@@ -268,6 +266,8 @@ async def run_uqtr(coro):
         except NeedApproval as e:
             return (f"VALIDATION MICROSOFT REQUISE : demande à l'utilisateur d'ouvrir Microsoft Authenticator et "
                     f"d'entrer le nombre {e} , puis appelle uqtr_attendre_validation.")
+        except Exception as e:  # le SDK masque le message des exceptions : on le renvoie en texte pour l'IA
+            return f"ERREUR : {e}"[:1500]
 
 
 @mcp.tool()
