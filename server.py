@@ -495,6 +495,40 @@ assert remarque_aujourdhui([{"debut": "22:00", "fin": "02:00"}], "23:30") == "qu
 DECLARE = ("Transmis au superviseur", "Officiel")  # états où les heures sont déclarées pour de bon
 
 
+async def non_declares(d0: datetime.date, d1: datetime.date) -> tuple[list[dict], list[str]]:
+    """Compare Agendrix et SAFIRH entre d0 et d1 : (jours pas encore déclarés, jours « Sur appel » déjà payés)."""
+    auj = datetime.date.today()
+    p_fin = periode_paie(auj)[1]
+    a = await agendrix_page()
+    affichee, quarts = auj, []
+    d = dimanche(d0)
+    while d <= d1:
+        quarts += quarts_agendrix(await agendrix_texte_semaine(a, d, affichee), d)
+        affichee, d = d, d + datetime.timedelta(days=7)
+    declare = await heures_declarees(d0, d1)
+    res, sur_appel = [], []
+    for jour in sorted({q["date"] for q in quarts if d0.isoformat() <= q["date"] <= d1.isoformat()}):
+        qs = [q for q in quarts if q["date"] == jour]
+        if all(q["sur_appel"] for q in qs):
+            sur_appel.append(jour)
+            continue
+        a_payer = sum(q["heures"] for q in qs if not q["sur_appel"])
+        ok = sum(r["heures"] for r in declare if r["date"] == jour and r["etat"] in DECLARE)
+        if ok >= a_payer:
+            continue
+        date = datetime.date.fromisoformat(jour)
+        res.append({
+            "date": jour, "jour": JOURS_AGENDRIX[(date.weekday() + 1) % 7],
+            "quarts": [f"{q['debut']}-{q['fin']}" + (" (sur appel)" if q["sur_appel"] else "") for q in qs],
+            "heures_agendrix": a_payer, "deja_declare": ok, "a_declarer": a_payer - ok,
+            "brouillon": [{"feuille": r["feuille"], "heures": r["heures"], "etat": r["etat"]}
+                          for r in declare if r["date"] == jour and r["etat"] not in DECLARE],
+            "remarque": "après la période de paie actuelle : pas encore déclarable" if date > p_fin else
+                        "quart pas encore fait" if date > auj else
+                        remarque_aujourdhui(qs) if date == auj else None})
+    return res, sur_appel
+
+
 @mcp.tool()
 async def uqtr_quarts_non_declares(debut: str | None = None, fin: str | None = None) -> dict | str:
     """Quarts Agendrix PAS ENCORE DÉCLARÉS dans SAFIRH, jour par jour, entre `debut` et `fin` (AAAA-MM-JJ,
@@ -502,7 +536,8 @@ async def uqtr_quarts_non_declares(debut: str | None = None, fin: str | None = N
     Un jour est déclaré quand ses heures sont dans une feuille « Transmis au superviseur » ou « Officiel ».
     Les heures sont déjà au quart d'heure. Les quarts « Sur appel » (déjà payés) sont exclus et listés à part.
     `brouillon` = heures déjà dans une feuille pas encore transmise (« Initial », « Formulaire de temps validé »).
-    Montre la liste à l'utilisateur et laisse-le CHOISIR quels jours déclarer ; ensuite uqtr_declarer."""
+    Montre la liste à l'utilisateur et laisse-le CHOISIR quels jours déclarer ; ensuite uqtr_declarer avec ces dates
+    seulement (le code reprend lui-même les heures d'Agendrix)."""
     async def go():
         auj = datetime.date.today()
         p_debut, p_fin = periode_paie(auj)
@@ -513,33 +548,7 @@ async def uqtr_quarts_non_declares(debut: str | None = None, fin: str | None = N
             return "Dates invalides : format AAAA-MM-JJ."
         if not 0 <= (d1 - d0).days <= 70:
             return "Intervalle invalide : fin après début, 10 semaines au maximum."
-        a = await agendrix_page()
-        affichee, quarts = auj, []
-        d = dimanche(d0)
-        while d <= d1:
-            quarts += quarts_agendrix(await agendrix_texte_semaine(a, d, affichee), d)
-            affichee, d = d, d + datetime.timedelta(days=7)
-        declare = await heures_declarees(d0, d1)
-        res, sur_appel = [], []
-        for jour in sorted({q["date"] for q in quarts if d0.isoformat() <= q["date"] <= d1.isoformat()}):
-            qs = [q for q in quarts if q["date"] == jour]
-            if all(q["sur_appel"] for q in qs):
-                sur_appel.append(jour)
-                continue
-            a_payer = sum(q["heures"] for q in qs if not q["sur_appel"])
-            ok = sum(r["heures"] for r in declare if r["date"] == jour and r["etat"] in DECLARE)
-            if ok >= a_payer:
-                continue
-            date = datetime.date.fromisoformat(jour)
-            res.append({
-                "date": jour, "jour": JOURS_AGENDRIX[(date.weekday() + 1) % 7],
-                "quarts": [f"{q['debut']}-{q['fin']}" + (" (sur appel)" if q["sur_appel"] else "") for q in qs],
-                "heures_agendrix": a_payer, "deja_declare": ok, "a_declarer": a_payer - ok,
-                "brouillon": [{"feuille": r["feuille"], "heures": r["heures"], "etat": r["etat"]}
-                              for r in declare if r["date"] == jour and r["etat"] not in DECLARE],
-                "remarque": "après la période de paie actuelle : pas encore déclarable" if date > p_fin else
-                            "quart pas encore fait" if date > auj else
-                            remarque_aujourdhui(qs) if date == auj else None})
+        res, sur_appel = await non_declares(d0, d1)
         return {"du": d0.isoformat(), "au": d1.isoformat(),
                 "periode_paie_actuelle": {"debut": p_debut.isoformat(), "fin": p_fin.isoformat()},
                 "a_declarer": res, "total_heures": sum(r["a_declarer"] for r in res),
@@ -547,27 +556,55 @@ async def uqtr_quarts_non_declares(debut: str | None = None, fin: str | None = N
     return await run_uqtr(go())
 
 
+async def heures_a_declarer(jours: list[str], numero: str | None) -> list[tuple[datetime.date, float]] | str:
+    """Heures Agendrix à déclarer pour ces dates (une semaine), ou la raison du refus."""
+    try:
+        dates = sorted({datetime.date.fromisoformat(d) for d in jours})
+    except ValueError:
+        return "Dates invalides : format AAAA-MM-JJ."
+    if not dates or len({dimanche(d) for d in dates}) != 1:
+        return "Donne au moins une date, toutes dans la même semaine (dimanche à samedi)."
+    fin = periode_paie(datetime.date.today())[1]
+    if dates[-1] > fin:
+        return f"Refusé : {dates[-1]} est après la fin de la période de paie actuelle ({fin}). Voir uqtr_periode_paie."
+    dim = dimanche(dates[0])
+    res, sur_appel = await non_declares(dim, dim + datetime.timedelta(days=6))
+    par_date = {r["date"]: r for r in res}
+    refus, ok = [], []
+    for d in dates:
+        r = par_date.get(d.isoformat())
+        autres = [b["feuille"] for b in (r or {}).get("brouillon", []) if b["feuille"] != numero]
+        if d.isoformat() in sur_appel:
+            refus.append(f"{d} : quart « Sur appel », déjà payé.")
+        elif r is None:
+            refus.append(f"{d} : aucun quart à déclarer (pas de quart dans Agendrix, ou déjà déclaré).")
+        elif r["remarque"] in ("quart pas encore fait", "quart pas encore fait (aujourd'hui)", "quart en cours"):
+            refus.append(f"{d} : {r['remarque']} ; à déclarer une fois terminé.")
+        elif autres:
+            refus.append(f"{d} : déjà en brouillon dans la feuille {', '.join(autres)} ; complète cette feuille (numero).")
+        else:
+            ok.append((d, r["a_declarer"]))
+    if refus:
+        return "Refusé, rien n'est enregistré :\n" + "\n".join(refus)
+    for d, h in ok:  # garde-fou : Agendrix est arrondi au quart d'heure
+        assert 0 < h <= 16 and h * 4 == round(h * 4), (d, h)
+    return ok
+
+
 @mcp.tool()
-async def uqtr_declarer(jours: dict[str, float], numero: str | None = None) -> str:
-    """ÉTAPE 1/3 – Saisit les heures travaillées d'UNE semaine (dimanche à samedi) dans SAFIRH et ENREGISTRE un
-    brouillon (état « Initial » : ni validé, ni transmis). `jours` = {"AAAA-MM-JJ": heures}, heures en quarts
-    d'heure (2h15 = 2.25, 3h30 = 3.5, 45 min = 0.75). Dates jusqu'à la fin de la période de paie actuelle
-    seulement (voir uqtr_periode_paie). Sans `numero`, crée une nouvelle feuille ; avec `numero`,
-    complète cette feuille (cases déjà remplies écrasées). Les heures viennent en général de agendrix_semaine.
-    Montre le résultat à l'utilisateur et obtiens son accord avant uqtr_valider."""
+async def uqtr_declarer(dates: list[str], numero: str | None = None) -> str:
+    """ÉTAPE 1/3 – Déclare dans SAFIRH les quarts Agendrix des `dates` choisies par l'utilisateur (AAAA-MM-JJ,
+    toutes dans UNE semaine, dimanche à samedi) et ENREGISTRE un brouillon (état « Initial » : ni validé, ni
+    transmis). Les heures ne se donnent pas : le code les prend dans Agendrix (au quart d'heure), comme
+    uqtr_quarts_non_declares. Refuse une date sans quart, « Sur appel » (déjà payée), déjà déclarée, pas encore
+    terminée ou après la période de paie actuelle. Sans `numero`, crée une nouvelle feuille ; avec `numero`,
+    complète cette feuille. Montre le résultat à l'utilisateur et obtiens son accord avant uqtr_valider."""
+    dates_choisies = dates
+
     async def go():
-        try:
-            dates = sorted((datetime.date.fromisoformat(d), h) for d, h in jours.items())
-        except ValueError:
-            return "Dates invalides : format AAAA-MM-JJ."
-        if not dates or len({dimanche(d) for d, _ in dates}) != 1:
-            return "Donne au moins un jour, tous dans la même semaine (dimanche à samedi)."
-        fin = periode_paie(datetime.date.today())[1]
-        if dates[-1][0] > fin:
-            return f"Refusé : {dates[-1][0]} est après la fin de la période de paie actuelle ({fin}). Voir uqtr_periode_paie."
-        for d, h in dates:
-            if not 0 < h <= 16 or h * 4 != round(h * 4):
-                return f"{d} : {h} h invalide. Heures en quarts d'heure (ex. 3.25, 3.5, 3.75), entre 0 et 16."
+        dates = await heures_a_declarer(dates_choisies, numero)
+        if isinstance(dates, str):
+            return dates
         u = await safirh()
         first = dates[0][0].isoformat()
         assistant = True
@@ -605,7 +642,8 @@ async def uqtr_declarer(jours: dict[str, float], numero: str | None = None) -> s
                 return f"Pas de case pour {d} sur cette feuille (autre semaine ?). Rien d'autre n'a été enregistré :\n" + await body_safirh(u)
             await case.fill(f"{h:.2f}".replace(".", ","))
         await apex_click(u, "Enregistrer")
-        return "BROUILLON ENREGISTRÉ (ni validé, ni transmis) :\n" + await body_safirh(u)
+        saisi = ", ".join(f"{d} : {h:.2f} h" for d, h in dates)
+        return f"BROUILLON ENREGISTRÉ (ni validé, ni transmis) – heures d'Agendrix saisies : {saisi}\n" + await body_safirh(u)
     return await run_uqtr(go())
 
 

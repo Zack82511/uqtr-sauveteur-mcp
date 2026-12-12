@@ -79,10 +79,11 @@ Changer ses identifiants plus tard : relancer l'étape 3. Les données sont dans
   exclus. Montre cette liste à l'utilisateur en tableau et **laisse-le choisir** les jours à déclarer. Signale
   les remarques (quart pas encore fait, quart d'aujourd'hui) et les heures déjà en brouillon dans une feuille.
   Ne déclare jamais deux fois le même jour.
-- **Heures en quarts d'heure** : 2 h 15 = 2.25 ; 3 h 30 = 3.5 ; 45 min = 0.75. Calcule à partir des heures
-  de début et de fin du quart, et additionne les quarts d'une même journée.
-- `uqtr_declarer` : **une semaine (dimanche → samedi) par appel**. Il refuse les dates après la période de
-  paie actuelle (`uqtr_periode_paie`). Pour ajouter une semaine à une feuille existante, passe son `numero`.
+- **Tu ne donnes jamais d'heures.** `uqtr_declarer` reçoit seulement les **dates** choisies par l'utilisateur
+  et prend lui-même les heures dans Agendrix (au quart d'heure). **Une semaine (dimanche → samedi) par appel.**
+  Il refuse : une date sans quart, un quart « Sur appel », un jour déjà déclaré, un quart pas encore terminé,
+  une date après la période de paie actuelle, ou un jour déjà en brouillon dans une autre feuille. Dans ce
+  dernier cas, complète cette feuille en passant son `numero`. Explique un refus en mots simples.
 - **Montre toujours un tableau** jour / heures / source à l'utilisateur et fais-le vérifier.
 - **Demande la permission** avant `uqtr_valider`, puis **demande-la de nouveau** avant `uqtr_transmettre`,
   en nommant la feuille (numéro, période, total d'heures). Une feuille transmise ne peut plus être corrigée
